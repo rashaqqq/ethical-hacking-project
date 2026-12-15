@@ -94,3 +94,31 @@ def test_agent_and_audit_record_claim_counts(tmp_path: Path):
     content = audit_path.read_text(encoding="utf-8")
     assert '"supported_claims": 1' in content
     assert '"unsupported_claims": 1' in content
+
+
+def test_cvss_consistency_guard_caps_high_score_without_supported_claims():
+    llm_reply = """
+    {
+      "root_cause": "Unverified critical claim.",
+      "impact_summary": "High impact claim without grounded evidence.",
+      "remediation": ["Validate configuration"],
+      "claims": [
+        {"claim_type": "root_cause", "statement": "Claim with non-existent evidence.", "evidence_id": "E99"}
+      ],
+      "cvss": {"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "C", "C": "H", "I": "H", "A": "H"}
+    }
+    """
+    finding = Finding(
+        finding_id="F009",
+        title="Over-scored Finding",
+        target="http://127.0.0.1:3000",
+        severity_hint="critical",
+        evidence="HTTP/1.1 200 OK\nServer: Werkzeug",
+    )
+    agent = SecurityAssessmentAgent(llm_client=_DummyLLM(llm_reply))
+    report = agent.evaluate_findings([finding], target="http://127.0.0.1:3000")
+    assessment = report.assessments[0]
+
+    assert assessment.severity == "Medium"
+    assert assessment.risk_score <= 6.5
+    assert any("CVSS consistency guard" in n and "F009" in n for n in report.notes)

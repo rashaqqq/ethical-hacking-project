@@ -1,6 +1,6 @@
 import json
 import re
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional
 
 from cvss import CVSSVector
 from llm_client import GroqClient
@@ -128,7 +128,6 @@ def verify_and_attach_claims(
     if verified:
         return verified
 
-    # Fallback deterministic claims if LLM returned none
     default_eid = chunks[0].chunk_id if chunks else None
     default_quote = chunks[0].text if chunks else ""
     is_supported = bool(default_eid)
@@ -168,6 +167,37 @@ def verify_and_attach_claims(
             )
         )
     return claims
+
+
+def guard_cvss_evidence_consistency(assessment: RiskAssessment) -> Optional[str]:
+    chunks = getattr(assessment, "evidence_chunks", None) or []
+    claims = getattr(assessment, "claims", None) or []
+    supported_count = sum(1 for c in claims if getattr(c, "supported", False))
+
+    sev_lower = (assessment.severity or "").strip().lower()
+    is_high_or_critical = sev_lower in ("high", "critical") or assessment.risk_score >= 7.0
+
+    if not chunks and is_high_or_critical:
+        prev_score = assessment.risk_score
+        prev_sev = assessment.severity
+        assessment.risk_score = min(assessment.risk_score, 5.3)
+        assessment.severity = "Medium"
+        return (
+            f"CVSS consistency guard [{assessment.finding_id}]: no evidence chunks available; "
+            f"capped score/severity from {prev_score} ({prev_sev}) to {assessment.risk_score} (Medium)."
+        )
+
+    if supported_count == 0 and is_high_or_critical:
+        prev_score = assessment.risk_score
+        prev_sev = assessment.severity
+        assessment.risk_score = min(assessment.risk_score, 6.5)
+        assessment.severity = "Medium"
+        return (
+            f"CVSS consistency guard [{assessment.finding_id}]: zero evidence-supported claims; "
+            f"capped score/severity from {prev_score} ({prev_sev}) to {assessment.risk_score} (Medium)."
+        )
+
+    return None
 
 
 def _parse_json_reply(text: str) -> Optional[dict]:
@@ -231,8 +261,6 @@ class SecurityAssessmentAgent:
                         f"Passive alert '{item.title}' mapped to {assessment.cwe_id} "
                         f"({assessment.cwe_name}) based on scanner evidence."
                     )
-            else:
-                impact_sum = assessment.summary
 
             score_val, sev_label = vec.score()
             assessment.cvss_vector = vec.to_string()
@@ -249,6 +277,10 @@ class SecurityAssessmentAgent:
                 fallback_impact=assessment.summary,
                 fallback_remediation=assessment.remediation,
             )
+
+            guard_note = guard_cvss_evidence_consistency(assessment)
+            if guard_note:
+                notes.append(guard_note)
 
             assessments.append(assessment)
 
