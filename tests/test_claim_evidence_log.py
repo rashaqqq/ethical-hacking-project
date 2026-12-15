@@ -94,3 +94,5 @@ def test_agent_and_audit_record_claim_counts(tmp_path: Path):
     content = audit_path.read_text(encoding="utf-8")
     assert '"supported_claims": 1' in content
     assert '"unsupported_claims": 1' in content
+    assert '"confidence_flag": "REVIEW_REQUIRED"' in content
+    assert '"challenge_status": "challenge_unavailable"' in content

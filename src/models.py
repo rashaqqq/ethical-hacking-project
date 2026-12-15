@@ -47,6 +47,10 @@ class RiskAssessment:
     root_cause: str = ""
     claims: List[Claim] = field(default_factory=list)
     evidence_chunks: List[EvidenceChunk] = field(default_factory=list)
+    challenge_status: str = "not_run"
+    counter_evidence: List[str] = field(default_factory=list)
+    confidence_flag: str = "UNASSESSED"
+    confidence_reasons: List[str] = field(default_factory=list)
 
 
 @dataclass

@@ -104,3 +104,40 @@ def test_counter_challenge_and_reasoning_stability():
     assert a_base.root_cause == a_pert.root_cause
     assert a_base.cvss_vector == a_pert.cvss_vector
     assert rep_base.notes[1:] == rep_pert.notes[1:]
+    assert a_base.confidence_flag == "REVIEW_REQUIRED"
+    assert a_base.challenge_status == "partially_challenged"
+
+
+def test_refuted_challenge_conflicts_with_supported_claims():
+    from agent import assess_claim_challenge_consistency
+    from models import Claim
+
+    claims = [
+        Claim(
+            claim_id="C1",
+            claim_type="root_cause",
+            statement="A vulnerable header is missing.",
+            evidence_id="E1",
+            evidence_quote="HTTP/1.1 200 OK",
+            supported=True,
+        )
+    ]
+    flag, reasons = assess_claim_challenge_consistency(
+        claims,
+        {
+            "challenge_status": "refuted_or_weak",
+            "counter_evidence": ["A mitigating control is present."],
+        },
+    )
+
+    assert flag == "LOW_CONFIDENCE_REVIEW_REQUIRED"
+    assert any("conflicts" in reason for reason in reasons)
+
+
+def test_unavailable_challenge_does_not_claim_high_confidence():
+    from agent import assess_claim_challenge_consistency
+
+    flag, reasons = assess_claim_challenge_consistency([], None)
+
+    assert flag == "UNASSESSED"
+    assert any("analyst review is required" in reason for reason in reasons)

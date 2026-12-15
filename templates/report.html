@@ -157,6 +157,15 @@
       font-size: 0.86rem;
       color: var(--ok);
     }
+    .confidence-box {
+      margin: 0.8rem 0;
+      padding: 0.7rem 0.9rem;
+      border-radius: 6px;
+      font-size: 0.88rem;
+    }
+    .confidence-low { background: var(--crit-bg); border: 1px solid #fecaca; color: var(--crit); }
+    .confidence-review { background: var(--med-bg); border: 1px solid #fde68a; color: #92400e; }
+    .confidence-clear { background: var(--ok-bg); border: 1px solid #bbf7d0; color: var(--ok); }
     .footer {
       text-align: center;
       font-size: 0.8rem;
@@ -210,6 +219,7 @@
         <th>Weakness Classification</th>
         <th>Severity</th>
         <th>CVSS v3.1 Score</th>
+        <th>Evidence Review Flag</th>
         <th>Analyst Decision</th>
       </tr>
     </thead>
@@ -221,6 +231,7 @@
         <td>CWE-{{ a.cwe_id }} &mdash; {{ a.cwe_name }}</td>
         <td><span class="pill {{ sev_cls }}">{{ a.severity }}</span></td>
         <td><strong>{{ a.risk_score }}</strong> / 10.0</td>
+        <td>{{ a.confidence_flag | default("UNASSESSED") }}</td>
         <td>{{ (decisions[a.finding_id].decision | upper) if a.finding_id in decisions else "PENDING" }}</td>
       </tr>
       {% endfor %}
@@ -238,6 +249,20 @@
 
     <div class="vector-bar">
       <strong>CVSS v3.1 Vector:</strong> {{ a.cvss_vector }}
+    </div>
+
+    {% set confidence_class = "confidence-low" if a.confidence_flag == "LOW_CONFIDENCE_REVIEW_REQUIRED" else ("confidence-clear" if a.confidence_flag == "NO_CONFLICT_DETECTED" else "confidence-review") %}
+    <div class="confidence-box {{ confidence_class }}">
+      <strong>Evidence review flag:</strong> {{ a.confidence_flag | default("UNASSESSED") }}
+      &nbsp;|&nbsp; <strong>Skeptical pass:</strong> {{ a.challenge_status | default("not_run") }}
+      {% if a.confidence_reasons %}
+      <ul class="rem-list">
+        {% for reason in a.confidence_reasons %}<li>{{ reason }}</li>{% endfor %}
+      </ul>
+      {% endif %}
+      {% if a.counter_evidence %}
+      <div><strong>Counter-evidence:</strong> {{ a.counter_evidence | join("; ") }}</div>
+      {% endif %}
     </div>
 
     {% if a.root_cause %}

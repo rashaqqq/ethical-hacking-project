@@ -40,6 +40,10 @@ def _show(i, n, assessment):
     t.add_row("CWE:", f"CWE-{assessment.cwe_id} ({assessment.cwe_name})")
     t.add_row("Severity:", assessment.severity)
     t.add_row("Risk score:", f"{assessment.risk_score}/10")
+    t.add_row("Evidence confidence flag:", getattr(assessment, "confidence_flag", "UNASSESSED"))
+    reasons = getattr(assessment, "confidence_reasons", None) or []
+    if reasons:
+        t.add_row("Review reasons:", "; ".join(reasons))
     t.add_row("Summary:", assessment.summary)
     t.add_row("Remediation:", "; ".join(assessment.remediation) or "-")
     t.add_row("Claim-Evidence Log:", _format_claims_summary(assessment))
@@ -63,6 +67,8 @@ def record_review_decision(audit, decision: Decision, assessment=None) -> None:
         approve_active_verification=decision.approve_active_verification,
         supported_claims=supported_count,
         unsupported_claims=unsupported_count,
+        challenge_status=getattr(assessment, "challenge_status", "not_run"),
+        confidence_flag=getattr(assessment, "confidence_flag", "UNASSESSED"),
     )
 
 
