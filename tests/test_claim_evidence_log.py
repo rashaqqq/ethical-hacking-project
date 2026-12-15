@@ -2,6 +2,7 @@ from pathlib import Path
 
 from agent import SecurityAssessmentAgent, build_evidence_chunks, verify_and_attach_claims
 from audit import AuditLog
+from cvss import CVSSVector
 from models import EvidenceChunk, Finding
 from review_cli import Decision, record_review_decision
 
@@ -96,3 +97,36 @@ def test_agent_and_audit_record_claim_counts(tmp_path: Path):
     assert '"unsupported_claims": 1' in content
     assert '"confidence_flag": "REVIEW_REQUIRED"' in content
     assert '"challenge_status": "challenge_unavailable"' in content
+
+
+def test_cvss_consistency_guard_flags_unsupported_high_score_without_rewriting_cvss():
+    vector = CVSSVector(AV="N", AC="L", PR="N", UI="N", S="C", C="H", I="H", A="H")
+    expected_score, expected_severity = vector.score()
+    llm_reply = """
+    {
+      "root_cause": "Unverified critical claim.",
+      "impact_summary": "High impact claim without grounded evidence.",
+      "remediation": ["Validate configuration"],
+      "claims": [
+        {"claim_type": "root_cause", "statement": "Claim with non-existent evidence.", "evidence_id": "E99"}
+      ],
+      "cvss": {"AV": "N", "AC": "L", "PR": "N", "UI": "N", "S": "C", "C": "H", "I": "H", "A": "H"}
+    }
+    """
+    finding = Finding(
+        finding_id="F009",
+        title="Over-scored Finding",
+        target="http://127.0.0.1:3000",
+        severity_hint="critical",
+        evidence="HTTP/1.1 200 OK\nServer: Werkzeug",
+    )
+    report = SecurityAssessmentAgent(llm_client=_DummyLLM(llm_reply)).evaluate_findings(
+        [finding], target="http://127.0.0.1:3000"
+    )
+    assessment = report.assessments[0]
+
+    assert assessment.risk_score == expected_score
+    assert assessment.severity == expected_severity
+    assert assessment.cvss_vector == vector.to_string()
+    assert assessment.confidence_flag == "CVSS_EVIDENCE_REVIEW_REQUIRED"
+    assert any("CVSS consistency guard" in note and "F009" in note for note in report.notes)

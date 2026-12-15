@@ -171,6 +171,32 @@ def verify_and_attach_claims(
     return claims
 
 
+def guard_cvss_evidence_consistency(assessment: RiskAssessment) -> Optional[str]:
+    """Flag high CVSS assessments with insufficient grounded claims without changing CVSS."""
+    severity = (assessment.severity or "").strip().lower()
+    is_high_or_critical = severity in ("high", "critical") or assessment.risk_score >= 7.0
+    if not is_high_or_critical:
+        return None
+
+    chunks = assessment.evidence_chunks or []
+    supported_count = sum(1 for claim in assessment.claims if claim.supported)
+    if not chunks:
+        reason = "High CVSS proposal has no sanitized evidence chunks."
+    elif supported_count == 0:
+        reason = "High CVSS proposal has no evidence-supported claims."
+    else:
+        return None
+
+    if assessment.confidence_flag != "LOW_CONFIDENCE_REVIEW_REQUIRED":
+        assessment.confidence_flag = "CVSS_EVIDENCE_REVIEW_REQUIRED"
+    if reason not in assessment.confidence_reasons:
+        assessment.confidence_reasons.append(reason)
+    return (
+        f"CVSS consistency guard [{assessment.finding_id}]: {reason} "
+        "CVSS score/vector preserved; human review required."
+    )
+
+
 def assess_claim_challenge_consistency(
     claims: List[Claim], challenge: Optional[dict]
 ) -> tuple[str, List[str]]:
@@ -379,6 +405,10 @@ class SecurityAssessmentAgent:
                     f"[{item.finding_id}] Confidence={assessment.confidence_flag} | "
                     f"Reasons={' ; '.join(assessment.confidence_reasons)}"
                 )
+
+            guard_note = guard_cvss_evidence_consistency(assessment)
+            if guard_note:
+                notes.append(guard_note)
 
             assessments.append(assessment)
 
